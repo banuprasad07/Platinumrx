@@ -1,0 +1,124 @@
+CREATE TABLE users (
+    user_id TEXT,
+    name TEXT,
+    phone_number TEXT,
+    mail_id TEXT,
+    billing_address TEXT
+);
+
+CREATE TABLE bookings (
+    booking_id TEXT,
+    booking_date TEXT,
+    room_no TEXT,
+    user_id TEXT
+);
+
+CREATE TABLE booking_commercials (
+    id TEXT,
+    booking_id TEXT,
+    bill_id TEXT,
+    bill_date TEXT,
+    item_id TEXT,
+    item_quantity REAL
+);
+
+CREATE TABLE items (
+    item_id TEXT,
+    item_name TEXT,
+    item_rate REAL
+);
+
+INSERT INTO users VALUES
+('U1', 'John', '9876543210', 'john@mail.com', 'Chennai'),
+('U2', 'Alice', '9876543211', 'alice@mail.com', 'Mumbai');
+
+INSERT INTO bookings VALUES
+('B1', '2021-11-10 10:00:00', 'R101', 'U1'),
+('B2', '2021-11-15 12:00:00', 'R102', 'U1'),
+('B3', '2021-10-05 09:00:00', 'R103', 'U2');
+
+INSERT INTO items VALUES
+('I1', 'Paratha', 20),
+('I2', 'Veg Curry', 100);
+
+INSERT INTO booking_commercials VALUES
+('C1', 'B1', 'BL1', '2021-11-10', 'I1', 2),
+('C2', 'B1', 'BL1', '2021-11-10', 'I2', 1),
+('C3', 'B2', 'BL2', '2021-11-15', 'I2', 5),
+('C4', 'B3', 'BL3', '2021-10-05', 'I1', 50);
+
+SELECT user_id, room_no
+FROM (
+    SELECT user_id, room_no,
+           ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY booking_date DESC) AS rn
+    FROM bookings
+) t
+WHERE rn = 1;
+
+SELECT b.booking_id,
+       SUM(bc.item_quantity * i.item_rate) AS total_amount
+FROM bookings b
+JOIN booking_commercials bc ON b.booking_id = bc.booking_id
+JOIN items i ON bc.item_id = i.item_id
+WHERE strftime('%m', b.booking_date) = '11'
+  AND strftime('%Y', b.booking_date) = '2021'
+GROUP BY b.booking_id;
+
+SELECT bc.bill_id,
+       SUM(bc.item_quantity * i.item_rate) AS bill_amount
+FROM booking_commercials bc
+JOIN items i ON bc.item_id = i.item_id
+WHERE strftime('%m', bc.bill_date) = '10'
+  AND strftime('%Y', bc.bill_date) = '2021'
+GROUP BY bc.bill_id
+HAVING bill_amount > 1000;
+
+SELECT 
+    strftime('%m', bill_date) AS month,
+    item_id,
+    SUM(item_quantity) AS total_qty
+FROM booking_commercials
+WHERE strftime('%Y', bill_date) = '2021'
+GROUP BY month, item_id;
+
+WITH item_counts AS (
+    SELECT 
+        strftime('%m', bill_date) AS month,
+        item_id,
+        SUM(item_quantity) AS total_qty
+    FROM booking_commercials
+    WHERE strftime('%Y', bill_date) = '2021'
+    GROUP BY month, item_id
+)
+SELECT *
+FROM item_counts ic
+WHERE total_qty = (
+    SELECT MAX(total_qty) 
+    FROM item_counts 
+    WHERE month = ic.month
+)
+OR total_qty = (
+    SELECT MIN(total_qty) 
+    FROM item_counts 
+    WHERE month = ic.month
+);
+
+WITH bill_values AS (
+    SELECT 
+        strftime('%m', bc.bill_date) AS month,
+        b.user_id,
+        SUM(bc.item_quantity * i.item_rate) AS bill_amount
+    FROM booking_commercials bc
+    JOIN bookings b ON bc.booking_id = b.booking_id
+    JOIN items i ON bc.item_id = i.item_id
+    WHERE strftime('%Y', bc.bill_date) = '2021'
+    GROUP BY month, b.user_id
+),
+ranked AS (
+    SELECT *,
+           DENSE_RANK() OVER (PARTITION BY month ORDER BY bill_amount DESC) AS rnk
+    FROM bill_values
+)
+SELECT *
+FROM ranked
+WHERE rnk = 2;
